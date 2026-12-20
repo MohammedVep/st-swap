@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# Claude Code local settings (machine-specific, may contain private data)
+.claude/settings.local.json
+
+# Environment files
+.env
+.env.*
+!.env.example
