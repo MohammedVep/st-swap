@@ -1,0 +1,38 @@
+request_id,swap_type,shift_id,return_shift_id,requesting_partner_id,covering_partner_id,decision,rules_failed,reason
+SR-001,giveaway,SHF-0153,,P-109,P-110,Approved,-,
+SR-002,trade,SHF-0271,SHF-0292,P-104,P-105,Approved,-,
+SR-003,giveaway,SHF-0194,,P-102,P-107,Blocked,"1, 2","P-102 is a key holder, P-107 is not; P-102 is supervisor trained, P-107 is not; P-107 takes SHF-0194, a register supervisor shift, but is not a key holder or supervisor trained"
+SR-004,giveaway,SHF-0183,,P-113,P-115,Denied,1,"P-113 is a key holder, P-115 is not"
+SR-005,giveaway,SHF-0232,,P-116,P-130,Blocked,"1, 2","P-116 is bar trained, P-130 is not; P-130 takes SHF-0232, a bar barista shift, but is not bar trained"
+SR-006,trade,SHF-0244,SHF-0266,P-117,P-119,Denied,1,"P-119 is a key holder, P-117 is not"
+SR-007,giveaway,SHF-0283,,P-118,,Blocked,valid,No covering partner
+SR-008,giveaway,SHF-0156,,P-120,P-123,Approved,-,
+SR-009,giveaway,SHF-0196,,P-121,P-124,Blocked,"4, 6",P-124 would have only 7 h of rest between SHF-0193 and SHF-0196; P-124 is double booked: closes SHF-0193 (Tue 08 Dec 15:30-21:30 closing) then opens SHF-0196 (Wed 09 Dec 04:30-10:30 opening); P-124 would have only 5 h of rest between SHF-0196 and SHF-0215; P-124 is double booked: SHF-0196 (Wed 09 Dec 04:30-10:30 opening) and SHF-0215 (Wed 09 Dec 15:30-21:30 closing) on the same day
+SR-010,trade,SHF-0218,SHF-0239,P-125,P-127,Denied,1,"P-127 is a key holder, P-125 is not"
+SR-011,giveaway,SHF-0237,,P-104,P-103,Approved,-,
+SR-012,giveaway,SHF-0269,,P-126,P-131,Blocked,valid,P-131 is not on the schedule
+SR-013,trade,SHF-0155,SHF-0176,P-128,P-129,Approved,-,
+SR-014,giveaway,SHF-0261,,P-132,P-138,Approved,-,Minor P-138 taking a weekend shift (SHF-0261) is allowed
+SR-015,trade,SHF-0207,SHF-0272,P-133,P-135,Approved,-,
+SR-016,trade,SHF-0225,SHF-0317,P-134,P-111,Blocked,valid,Return shift SHF-0317 does not exist
+SR-017,giveaway,SHF-0189,,P-137,P-114,Blocked,"4, 6",P-114 would have only 7 h of rest between SHF-0189 and SHF-0197; P-114 is double booked: closes SHF-0189 (Tue 08 Dec 15:30-21:30 closing) then opens SHF-0197 (Wed 09 Dec 04:30-10:30 opening)
+SR-018,giveaway,SHF-0228,,P-105,P-120,Blocked,"1, 2","P-105 is a key holder, P-120 is not; P-105 is supervisor trained, P-120 is not; P-120 takes SHF-0228, a bar supervisor shift, but is not a key holder or supervisor trained"
+SR-019,trade,SHF-0290,SHF-0276,P-122,P-134,Blocked,"1, 2","P-122 is bar trained, P-134 is not; P-122 is a key holder, P-134 is not; P-122 is supervisor trained, P-134 is not; P-134 takes SHF-0290, a bar barista shift, but is not bar trained"
+SR-020,trade,SHF-0289,SHF-0268,P-139,P-121,Approved,-,
+SR-021,giveaway,SHF-0164,,P-106,P-102,Denied,1,"P-102 is a key holder, P-106 is not"
+SR-022,giveaway,SHF-0234,,P-110,P-136,Blocked,40h,P-136 would reach 46 h in the week of 07 Dec
+SR-023,trade,SHF-0177,SHF-0198,P-111,P-116,Approved,-,
+SR-024,giveaway,SHF-0259,,P-101,P-106,Blocked,"1, 2, 5","P-101 is a key holder, P-106 is not; P-106 takes SHF-0259, a register supervisor shift, but is not a key holder; The Sat 12 Dec opening crew would have no key holder after SHF-0259 moves"
+SR-025,giveaway,SHF-0240,,P-115,P-109,Approved,-,
+SR-026,giveaway,SHF-0219,,P-129,P-112,Blocked,"4, 6",P-112 would have only 7 h of rest between SHF-0212 and SHF-0219; P-112 is double booked: closes SHF-0212 (Wed 09 Dec 15:30-21:30 closing) then opens SHF-0219 (Thu 10 Dec 04:30-10:30 opening)
+SR-027,giveaway,SHF-0281,,P-123,P-108,Denied,1,"P-108 is a key holder, P-123 is not"
+SR-028,giveaway,SHF-0186,,P-105,,Blocked,valid,No covering partner
+SR-029,giveaway,SHF-0277,,P-118,P-112,Blocked,"4, 6",P-112 would have only 7 h of rest between SHF-0277 and SHF-0280; P-112 is double booked: closes SHF-0277 (Sat 12 Dec 15:30-21:30 closing) then opens SHF-0280 (Sun 13 Dec 04:30-10:30 opening)
+SR-030,trade,SHF-0213,SHF-0235,P-138,P-113,Blocked,"1, 3","P-113 is a key holder, P-138 is not; P-138 is a minor taking adult P-113's weekday shift SHF-0235 (Thu 10 Dec 15:30-21:30 closing)"
+SR-031,trade,SHF-0247,SHF-0267,P-107,P-108,Denied,1,"P-108 is a key holder, P-107 is not"
+SR-032,trade,SHF-0173,SHF-0195,P-103,P-101,Approved,-,
+SR-033,trade,SHF-0154,SHF-0178,P-130,P-132,Denied,1,"P-132 is bar trained, P-130 is not"
+SR-034,trade,SHF-0297,SHF-0263,P-114,P-124,Blocked,"4, 6",P-124 would work SHF-0297 and SHF-0294 at the same time; P-124 is double booked: SHF-0297 (Sun 13 Dec 15:30-21:30 closing) overlaps SHF-0294 (Sun 13 Dec 13:30-21:30 closing); P-114 would have only 7 h of rest between SHF-0251 and SHF-0263; P-114 is double booked: closes SHF-0251 (Fri 11 Dec 13:30-21:30 closing) then opens SHF-0263 (Sat 12 Dec 04:30-10:30 opening)
+SR-035,trade,SHF-0291,SHF-0264,P-140,P-115,Approved,-,Minor P-140 taking a weekend shift (SHF-0264) is allowed
+SR-036,giveaway,SHF-0201,,P-127,P-131,Blocked,valid,P-131 is not on the schedule
+SR-037,giveaway,SHF-0256,,P-136,,Blocked,valid,No covering partner
