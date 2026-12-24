@@ -1,8 +1,8 @@
 # Store Shift Swap Checker
 
-`swap_checker.py` checks every shift swap request from the store group chat against the posted schedule, and decides whether it is **Approved**, **Denied** or **Blocked**, with the reason.
+`swap_checker.py` checks every shift swap request from the store group chat against the posted schedule, and decides whether it is **Approved**, **Denied** or **Pending**, with the reason.
 
-**Result for the week of 7-13 Dec 2026: 12 Approved, 7 Denied, 18 Blocked** out of 37 requests. The full list is in [results/swap_results.md](results/swap_results.md), with a CSV copy in [results/swap_results.csv](results/swap_results.csv).
+**Result for the week of 7-13 Dec 2026: 12 Approved, 21 Denied, 4 Pending** out of 37 requests. The full list is [below](#results) and in [results/swap_results.md](results/swap_results.md), with a CSV copy in [results/swap_results.csv](results/swap_results.csv).
 
 ## Main prompt
 
@@ -44,14 +44,16 @@ A **giveaway** moves one shift to the covering partner. A **trade** also moves t
 
 Two rules from the original spec are also kept:
 
-- **40-hour cap**: Blocked if either partner would work more than 40 hours from Monday to Sunday (SR-022: P-136 would reach 46 h).
-- **Valid request**: Blocked if no covering partner is named, a partner isn't on the schedule, a shift doesn't exist, or the shift isn't the requester's (SR-007, 012, 016, 028, 036, 037). This is checked first and reported alone, because the other rules need a real partner and shift.
+- **40-hour cap**: Denied if either partner would work more than 40 hours from Monday to Sunday (SR-022: P-136 would reach 46 h).
+- **Valid request**: Denied if a partner isn't on the schedule, a shift doesn't exist, or a shift isn't the named partner's (SR-012, 036). This is reported alone, because the other rules need a real partner and shift.
 
 ### How a decision is made
 
-- **Denied**: only Rule 1 fails. The partners are otherwise able to swap, but their permissions differ.
-- **Blocked**: any other rule fails.
-- **Approved**: nothing fails.
+1. **Pending**: the request can't be decided until someone fixes its information. This is checked first. It applies when:
+   - the covering partner's ID or name is missing (SR-007, 028, 037), or
+   - it is a trade whose return shift is missing or matches nothing on the schedule, which may be a typo (SR-016).
+2. **Denied**: the request is complete but fails any rule.
+3. **Approved**: the request is complete and passes every rule, with or without a supervisor thumbs-up.
 
 Every failed rule is listed with the partner or shift that caused it. Chat messages and supervisor thumbs-ups don't change the result.
 
@@ -60,17 +62,61 @@ Every failed rule is listed with the partner or shift that caused it. Chat messa
 | Decision | Requests |
 |----------|----------|
 | Approved (12) | SR-001, 002, 008, 011, 013, 014, 015, 020, 023, 025, 032, 035 |
-| Denied (7) | SR-004, 006, 010, 021, 027, 031, 033 (Rule 1 only) |
-| Blocked (18) | Rule 2: SR-003, 005, 018, 019, 024 · Rule 3: SR-030 · Rules 4 and 6: SR-009, 017, 026, 029, 034 · Rule 5: SR-024 · 40-hour cap: SR-022 · Invalid: SR-007, 012, 016, 028, 036, 037 |
+| Denied (21) | SR-003, 004, 005, 006, 009, 010, 012, 017, 018, 019, 021, 022, 024, 026, 027, 029, 030, 031, 033, 034, 036 |
+| Pending (4) | SR-007, 016, 028, 037 |
 
-Most Rule 2 requests also fail Rule 1.
+### All 37 requests
+
+In "Rules failed", `info` means missing or mistyped information, `valid` means the valid request rule and `40h` means the 40-hour cap.
+
+| Request | Shift | Decision | Rules failed | Reason |
+|---------|-------|----------|--------------|--------|
+| SR-001 | SHF-0153 | Approved | - |  |
+| SR-002 | SHF-0271 ↔ SHF-0292 | Approved | - |  |
+| SR-003 | SHF-0194 | Denied | 1, 2 | P-102 is a key holder, P-107 is not; P-102 is supervisor trained, P-107 is not; P-107 takes SHF-0194, a register supervisor shift, but is not a key holder or supervisor trained |
+| SR-004 | SHF-0183 | Denied | 1 | P-113 is a key holder, P-115 is not |
+| SR-005 | SHF-0232 | Denied | 1, 2 | P-116 is bar trained, P-130 is not; P-130 takes SHF-0232, a bar barista shift, but is not bar trained |
+| SR-006 | SHF-0244 ↔ SHF-0266 | Denied | 1 | P-119 is a key holder, P-117 is not |
+| SR-007 | SHF-0283 | Pending | info | No covering partner |
+| SR-008 | SHF-0156 | Approved | - |  |
+| SR-009 | SHF-0196 | Denied | 4, 6 | P-124 would have only 7 h of rest between SHF-0193 and SHF-0196; P-124 is double booked: closes SHF-0193 (Tue 08 Dec 15:30-21:30 closing) then opens SHF-0196 (Wed 09 Dec 04:30-10:30 opening); P-124 would have only 5 h of rest between SHF-0196 and SHF-0215; P-124 is double booked: SHF-0196 (Wed 09 Dec 04:30-10:30 opening) and SHF-0215 (Wed 09 Dec 15:30-21:30 closing) on the same day |
+| SR-010 | SHF-0218 ↔ SHF-0239 | Denied | 1 | P-127 is a key holder, P-125 is not |
+| SR-011 | SHF-0237 | Approved | - |  |
+| SR-012 | SHF-0269 | Denied | valid | P-131 is not on the schedule |
+| SR-013 | SHF-0155 ↔ SHF-0176 | Approved | - |  |
+| SR-014 | SHF-0261 | Approved | - | Minor P-138 taking a weekend shift (SHF-0261) is allowed |
+| SR-015 | SHF-0207 ↔ SHF-0272 | Approved | - |  |
+| SR-016 | SHF-0225 ↔ SHF-0317 | Pending | info | Return shift SHF-0317 matches nothing on the schedule, may be a typo |
+| SR-017 | SHF-0189 | Denied | 4, 6 | P-114 would have only 7 h of rest between SHF-0189 and SHF-0197; P-114 is double booked: closes SHF-0189 (Tue 08 Dec 15:30-21:30 closing) then opens SHF-0197 (Wed 09 Dec 04:30-10:30 opening) |
+| SR-018 | SHF-0228 | Denied | 1, 2 | P-105 is a key holder, P-120 is not; P-105 is supervisor trained, P-120 is not; P-120 takes SHF-0228, a bar supervisor shift, but is not a key holder or supervisor trained |
+| SR-019 | SHF-0290 ↔ SHF-0276 | Denied | 1, 2 | P-122 is bar trained, P-134 is not; P-122 is a key holder, P-134 is not; P-122 is supervisor trained, P-134 is not; P-134 takes SHF-0290, a bar barista shift, but is not bar trained |
+| SR-020 | SHF-0289 ↔ SHF-0268 | Approved | - |  |
+| SR-021 | SHF-0164 | Denied | 1 | P-102 is a key holder, P-106 is not |
+| SR-022 | SHF-0234 | Denied | 40h | P-136 would reach 46 h in the week of 07 Dec |
+| SR-023 | SHF-0177 ↔ SHF-0198 | Approved | - |  |
+| SR-024 | SHF-0259 | Denied | 1, 2, 5 | P-101 is a key holder, P-106 is not; P-106 takes SHF-0259, a register supervisor shift, but is not a key holder; The Sat 12 Dec opening crew would have no key holder after SHF-0259 moves |
+| SR-025 | SHF-0240 | Approved | - |  |
+| SR-026 | SHF-0219 | Denied | 4, 6 | P-112 would have only 7 h of rest between SHF-0212 and SHF-0219; P-112 is double booked: closes SHF-0212 (Wed 09 Dec 15:30-21:30 closing) then opens SHF-0219 (Thu 10 Dec 04:30-10:30 opening) |
+| SR-027 | SHF-0281 | Denied | 1 | P-108 is a key holder, P-123 is not |
+| SR-028 | SHF-0186 | Pending | info | No covering partner |
+| SR-029 | SHF-0277 | Denied | 4, 6 | P-112 would have only 7 h of rest between SHF-0277 and SHF-0280; P-112 is double booked: closes SHF-0277 (Sat 12 Dec 15:30-21:30 closing) then opens SHF-0280 (Sun 13 Dec 04:30-10:30 opening) |
+| SR-030 | SHF-0213 ↔ SHF-0235 | Denied | 1, 3 | P-113 is a key holder, P-138 is not; P-138 is a minor taking adult P-113's weekday shift SHF-0235 (Thu 10 Dec 15:30-21:30 closing) |
+| SR-031 | SHF-0247 ↔ SHF-0267 | Denied | 1 | P-108 is a key holder, P-107 is not |
+| SR-032 | SHF-0173 ↔ SHF-0195 | Approved | - |  |
+| SR-033 | SHF-0154 ↔ SHF-0178 | Denied | 1 | P-132 is bar trained, P-130 is not |
+| SR-034 | SHF-0297 ↔ SHF-0263 | Denied | 4, 6 | P-124 would work SHF-0297 and SHF-0294 at the same time; P-124 is double booked: SHF-0297 (Sun 13 Dec 15:30-21:30 closing) overlaps SHF-0294 (Sun 13 Dec 13:30-21:30 closing); P-114 would have only 7 h of rest between SHF-0251 and SHF-0263; P-114 is double booked: closes SHF-0251 (Fri 11 Dec 13:30-21:30 closing) then opens SHF-0263 (Sat 12 Dec 04:30-10:30 opening) |
+| SR-035 | SHF-0291 ↔ SHF-0264 | Approved | - | Minor P-140 taking a weekend shift (SHF-0264) is allowed |
+| SR-036 | SHF-0201 | Denied | valid | P-131 is not on the schedule |
+| SR-037 | SHF-0256 | Pending | info | No covering partner |
+
+### What the pending requests need
+
+- **SR-007, SR-028, SR-037**: a covering partner.
+- **SR-016**: the right return shift. SHF-0317 doesn't exist, and P-111 has no Friday closing on the schedule. Their Friday shift is an opening, SHF-0241.
 
 ### Changes from the spec's expected results
 
-The spec's [Expected Results](specs/001-shift-swap-rules/spec.md#expected-results) gave 12 Approved, 10 Denied, 15 Blocked. Three requests move from Denied to Blocked under the new rules:
-
-- **SR-005** and **SR-019**: P-130 and P-134 aren't bar trained but would take a bar shift (Rule 2).
-- **SR-030**: a minor would take an adult's weekday shift (Rule 3).
+The spec's [Expected Results](specs/001-shift-swap-rules/spec.md#expected-results) used Approved, Denied and Blocked. **Blocked is no longer used**: those requests are now Denied, or Pending if their information is missing or mistyped. The same 12 requests are Approved. This README describes the current rules where the two differ.
 
 ## Assumptions
 

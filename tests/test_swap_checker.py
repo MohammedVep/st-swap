@@ -3,6 +3,7 @@
 Run with:  python3 -m unittest discover tests
 """
 
+import dataclasses
 import sys
 import unittest
 from pathlib import Path
@@ -44,7 +45,7 @@ class RuleExamples(unittest.TestCase):
     def test_rule2_not_bar_trained_sr_019_shf_0276(self):
         r = check("SR-019")
         self.assertEqual(r.request.return_shift_id, "SHF-0276")
-        self.assertEqual(r.decision, "Blocked")
+        self.assertEqual(r.decision, "Denied")
         self.assertIn(2, rules(r))
         self.assertFalse(PARTNERS["P-134"].bar_trained)
 
@@ -56,7 +57,7 @@ class RuleExamples(unittest.TestCase):
     def test_rule3_minor_weekday_sr_030_shf_0213(self):
         r = check("SR-030")
         self.assertEqual(r.request.shift_id, "SHF-0213")
-        self.assertEqual(r.decision, "Blocked")
+        self.assertEqual(r.decision, "Denied")
         self.assertIn(3, rules(r))
 
     def test_rule3_minor_weekend_allowed(self):
@@ -66,7 +67,7 @@ class RuleExamples(unittest.TestCase):
     def test_rule4_and_rule6_sr_017_shf_0189(self):
         r = check("SR-017")
         self.assertEqual(r.request.shift_id, "SHF-0189")
-        self.assertEqual(r.decision, "Blocked")
+        self.assertEqual(r.decision, "Denied")
         self.assertEqual(rules(r), {4, 6})
 
     def test_rule6_overlap_sr_034(self):
@@ -89,16 +90,35 @@ class KeptRules(unittest.TestCase):
         self.assertEqual(rules(r), {"cap"})
 
     def test_invalid_requests_reported_alone(self):
-        for rid in ("SR-007", "SR-012", "SR-016", "SR-028", "SR-036", "SR-037"):
+        for rid in ("SR-012", "SR-036"):
             self.assertEqual(rules(check(rid)), {"valid"}, rid)
+            self.assertEqual(check(rid).decision, "Denied", rid)
+
+
+class Pending(unittest.TestCase):
+    def test_no_covering_partner(self):
+        for rid in ("SR-007", "SR-028", "SR-037"):
+            self.assertEqual(rules(check(rid)), {"info"}, rid)
+            self.assertEqual(check(rid).decision, "Pending", rid)
+
+    def test_return_shift_matches_nothing_sr_016(self):
+        r = check("SR-016")
+        self.assertEqual(rules(r), {"info"})
+        self.assertEqual(r.decision, "Pending")
+
+    def test_covering_id_or_name_alone_is_not_enough(self):
+        # SR-001 is Approved when complete.
+        for blank in ("covering_partner_id", "covering_partner_name"):
+            req = dataclasses.replace(REQUESTS["SR-001"], **{blank: ""})
+            self.assertEqual(CHECKER.check(req).decision, "Pending", blank)
 
 
 class Totals(unittest.TestCase):
     def test_counts(self):
         decisions = [CHECKER.check(r).decision for r in REQUESTS.values()]
         self.assertEqual(
-            (decisions.count("Approved"), decisions.count("Denied"), decisions.count("Blocked")),
-            (12, 7, 18),
+            (decisions.count("Approved"), decisions.count("Denied"), decisions.count("Pending")),
+            (12, 21, 4),
         )
 
     def test_approved_swaps_never_break_rest_or_cap(self):

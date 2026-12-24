@@ -2,8 +2,8 @@
 """Swap checker: decides whether each group chat swap request can go ahead.
 
 Reads the posted schedule and the swap requests (the two CSV files in this
-folder) and gives every request a decision: Approved, Denied or Blocked, with
-the rule and reason behind each failure. See README.md for the rules.
+folder) and gives every request a decision: Approved, Denied or Pending, with
+the rule and reason behind each one. See README.md for the rules.
 
 Usage:
     python3 swap_checker.py                      # check all requests, write results/
@@ -40,6 +40,7 @@ PERMISSION_TEXT = {
 
 # Rule names, in the order they are reported.
 RULES = {
+    "info": "Missing or mistyped information",
     "valid": "Valid request",
     1: "Same permissions",
     2: "Trained for the shift",
@@ -49,8 +50,7 @@ RULES = {
     6: "No double booking",
     "cap": "40-hour weekly cap",
 }
-# Rule 1 alone gives Denied; every other failure gives Blocked.
-DENY_ONLY = {1}
+DECISIONS = ("Approved", "Denied", "Pending")
 
 
 # --------------------------------------------------------------------------- data
@@ -106,6 +106,8 @@ class Request:
     swap_type: str  # giveaway or trade
     shift_id: str
     return_shift_id: str  # "" for a giveaway
+    # "" when the request leaves it blank; None for --shift checks, which only take an ID
+    covering_partner_name: str | None = None
 
 
 @dataclass
@@ -119,7 +121,7 @@ class Result:
     def rules_failed(self) -> str:
         nums = []
         for rule, _ in self.failures:
-            tag = {"valid": "valid", "cap": "40h"}.get(rule, str(rule))
+            tag = {"info": "info", "valid": "valid", "cap": "40h"}.get(rule, str(rule))
             if tag not in nums:
                 nums.append(tag)
         return ", ".join(nums) or "-"
@@ -177,6 +179,7 @@ def load_requests(path: Path = REQUESTS_CSV) -> list[Request]:
                 swap_type=row["swap_type"].strip(),
                 shift_id=row["shift_id"].strip(),
                 return_shift_id=row["return_shift_id"].strip(),
+                covering_partner_name=row["covering_partner_name"].strip(),
             )
             for row in csv.DictReader(f)
         ]
@@ -220,12 +223,21 @@ class SwapChecker:
         result = Result(req)
         fail = result.failures.append
 
-        # Valid request: checked first and reported alone.
+        # Pending: the request can't be decided until someone fixes its information.
+        # Checked first and reported alone.
+        unclear = self._missing_info(req)
+        if unclear:
+            for msg in unclear:
+                fail(("info", msg))
+            result.decision = "Pending"
+            return result
+
+        # Valid request: checked next and also reported alone.
         problems = self._validate(req)
         if problems:
             for msg in problems:
                 fail(("valid", msg))
-            result.decision = "Blocked"
+            result.decision = "Denied"
             return result
 
         requester = self.partners[req.requesting_partner_id]
@@ -309,15 +321,27 @@ class SwapChecker:
                     fail(("cap", f"{partner.partner_id} would reach {total:g} h in the week of {week:%d %b}"))
 
         if result.failures:
-            only_deny = all(rule in DENY_ONLY for rule, _ in result.failures)
-            result.decision = "Denied" if only_deny else "Blocked"
+            result.decision = "Denied"
         return result
+
+    def _missing_info(self, req: Request) -> list[str]:
+        unclear = []
+        if not req.covering_partner_id and not req.covering_partner_name:
+            unclear.append("No covering partner")
+        elif not req.covering_partner_id:
+            unclear.append("Covering partner ID is missing")
+        elif req.covering_partner_name == "":
+            unclear.append("Covering partner name is missing")
+        if req.swap_type == "trade":
+            if not req.return_shift_id:
+                unclear.append("Trade has no return shift")
+            elif req.return_shift_id not in self.shifts:
+                unclear.append(f"Return shift {req.return_shift_id} matches nothing on the schedule, may be a typo")
+        return unclear
 
     def _validate(self, req: Request) -> list[str]:
         problems = []
-        if not req.covering_partner_id:
-            problems.append("No covering partner")
-        elif req.covering_partner_id not in self.partners:
+        if req.covering_partner_id not in self.partners:
             problems.append(f"{req.covering_partner_id} is not on the schedule")
         if req.requesting_partner_id not in self.partners:
             problems.append(f"{req.requesting_partner_id} is not on the schedule")
@@ -326,11 +350,7 @@ class SwapChecker:
         elif self.posted[req.shift_id] != req.requesting_partner_id:
             problems.append(f"{req.requesting_partner_id} is not scheduled on {req.shift_id}")
         if req.swap_type == "trade":
-            if not req.return_shift_id:
-                problems.append("Trade has no return shift")
-            elif req.return_shift_id not in self.shifts:
-                problems.append(f"Return shift {req.return_shift_id} does not exist")
-            elif req.covering_partner_id and self.posted[req.return_shift_id] != req.covering_partner_id:
+            if self.posted[req.return_shift_id] != req.covering_partner_id:
                 problems.append(f"{req.covering_partner_id} is not scheduled on {req.return_shift_id}")
         elif req.swap_type != "giveaway":
             problems.append(f"Unknown swap type '{req.swap_type}'")
@@ -351,13 +371,13 @@ def write_results(results: list[Result], out_dir: Path = RESULTS_DIR) -> None:
             w.writerow([q.request_id, q.swap_type, q.shift_id, q.return_shift_id, q.requesting_partner_id,
                         q.covering_partner_id, r.decision, r.rules_failed, r.reason])
 
-    counts = {d: sum(r.decision == d for r in results) for d in ("Approved", "Denied", "Blocked")}
+    counts = {d: sum(r.decision == d for r in results) for d in DECISIONS}
     lines = [
         "# Swap check results",
         "",
         "Generated by `swap_checker.py` from the posted schedule and the group chat swap requests.",
         "",
-        f"**{counts['Approved']} Approved, {counts['Denied']} Denied, {counts['Blocked']} Blocked** "
+        f"**{counts['Approved']} Approved, {counts['Denied']} Denied, {counts['Pending']} Pending** "
         f"out of {len(results)} requests.",
         "",
         "| Request | Shift | Decision | Rules failed | Reason |",
@@ -375,6 +395,9 @@ def print_result(r: Result) -> None:
     shift = q.shift_id + (f" <-> {q.return_shift_id}" if q.return_shift_id else "")
     print(f"{q.request_id}  {q.swap_type:8}  {shift:22}  {r.decision}")
     for rule, msg in r.failures:
+        if rule == "info":
+            print(f"    ? {msg}")
+            continue
         print(f"    x Rule {rule if isinstance(rule, int) else RULES[rule]}"
               f"{' (' + RULES[rule] + ')' if isinstance(rule, int) else ''}: {msg}")
     for note in r.notes:
@@ -410,8 +433,8 @@ def main(argv: list[str] | None = None) -> int:
     for r in results:
         print_result(r)
 
-    counts = {d: sum(r.decision == d for r in results) for d in ("Approved", "Denied", "Blocked")}
-    print(f"\n{counts['Approved']} Approved, {counts['Denied']} Denied, {counts['Blocked']} Blocked")
+    counts = {d: sum(r.decision == d for r in results) for d in DECISIONS}
+    print(f"\n{counts['Approved']} Approved, {counts['Denied']} Denied, {counts['Pending']} Pending")
     if not wanted and not args.no_write:
         write_results(results)
         print(f"Results written to {RESULTS_DIR.relative_to(HERE)}/swap_results.csv and swap_results.md")
