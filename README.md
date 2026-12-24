@@ -134,3 +134,29 @@ The rules exist twice: in `swap_checker.py` for the command line and `lib/rules.
 ## Original prompt for the checker
 
 > Claude, build a swap checker based on my rules in the swift swap rule check file which addresses following 1) So One that passes it is SHF-0179 and one that breaks it is SHF-0183. For one that breaks it, its SR-004 2) One that is not bar trained is SHF-0276 with SR-019 and one which is bar trained is SHF-0101 3) SHF-0213, SR-030, minor covering adults shift on weekdays is block 4) Can't request shift within 10 hour gap, 5 and 6 is For one with opening or closing shift with no key holder, it would be, SHF-0240 and Sr-025. The one with double booking is SR-017 and SHF-0189. It should hand me the swap checker with request result, read me, based off swap checker.
+
+## Prompt for the live board
+
+These are the exact prompts, given to Claude Code in this order.
+
+**1. Build the board**
+
+> claude, Design and build a live shift swap approval board with store data in CSV files and by connecting them to vercel. Store data must be uploaded in supabase files and live shift swap approval board must be build with next.JS.
+
+Claude Code then asked which rules to use and who can open the board. The answers were:
+
+> Accept late file rules with read me rules and make sure for requests similar to AC-02, if its less than 10 hours rest, block them due to violation of R1 rule.
+
+> Anyone can open it
+
+Follow-up:
+
+> And bring me vercel link on my folder.
+
+**2. Update the board**
+
+> claude, adjust a live shift swap approval board already built with store data in CSV files and by connecting them to vercel. Store data must be uploaded in supabase files and live shift swap approval board must be build with next.JS. The board should list all 37 decisions from supabase and uses that checker. Also create a new swap form for manager wth required checks against R1 to R6 and decides on approval or denial. Status words for project can be approved, blocked or pending, replace denial with blocked and show the rule ID and reason. Claude code should hand back the updated live shift swap approval board so I can check it out and test it. Make sure it deploys it to my linked vercel project at the end which is https://st-swap.vercel.app
+
+Follow-up:
+
+> Also show me screenshot of blocked result in README.
