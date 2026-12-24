@@ -1,0 +1,13 @@
+.env
+.env.*
+.claude
+.specify
+.DS_Store
+__pycache__
+*.csv
+*.py
+*.webloc
+results
+specs
+supabase
+tests

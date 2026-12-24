@@ -2,8 +2,9 @@
 """Swap checker: decides whether each group chat swap request can go ahead.
 
 Reads the posted schedule and the swap requests (the two CSV files in this
-folder) and gives every request a decision: Approved, Denied or Pending, with
-the rule and reason behind each one. See README.md for the rules.
+folder) and gives every request a decision: Approved, Blocked or Pending, with
+the rule ID and reason behind each one. See README.md for the rules. The live
+board (lib/rules.ts) applies the same rules; npm test checks that they agree.
 
 Usage:
     python3 swap_checker.py                      # check all requests, write results/
@@ -26,34 +27,34 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCHEDULE_CSV = HERE / "Store Posted Schedule, 30 Nov - 13 Dec 2026.csv"
 REQUESTS_CSV = HERE / "Store Group Chat Swap Requests, Week of 7-13 Dec 2026.csv"
+LATE_CSV = HERE / "Late Swap Requests (Post-Export, 30 Nov 2026).csv"
 RESULTS_DIR = HERE / "results"
 
 MIN_REST = timedelta(hours=10)
 WEEKLY_CAP = 40.0
-PERMISSIONS = ("bar_trained", "register_trained", "key_holder", "supervisor_trained")
-PERMISSION_TEXT = {
-    "bar_trained": "bar trained",
-    "register_trained": "register trained",
-    "key_holder": "a key holder",
-    "supervisor_trained": "supervisor trained",
-}
+MINOR_EARLIEST = "06:00"
 
-# Rule names, in the order they are reported.
+# Rule IDs and names, in the order they are checked.
 RULES = {
-    "info": "Missing or mistyped information",
-    "valid": "Valid request",
-    1: "Same permissions",
-    2: "Trained for the shift",
-    3: "Minors on weekdays",
-    4: "10-hour rest gap",
-    5: "Key holder on opening and closing",
-    6: "No double booking",
-    "cap": "40-hour weekly cap",
+    "Info": "Missing or mistyped information",
+    "Valid": "Partners and shifts are on the schedule",
+    "R1": "10 hours of rest",
+    "One a day": "One shift per partner per day",
+    "R2": "Supervisor trained for supervisor shifts",
+    "R3": "Key holder on supervisor, opening and closing shifts",
+    "R4": "Trained for the station",
+    "R5": "Minors start at 06:00 or later",
+    "Weekday": "Minors can't take an adult's weekday shift",
+    "R6": "Over 40 hours goes to the store manager",
 }
-DECISIONS = ("Approved", "Denied", "Pending")
+DECISIONS = ("Approved", "Blocked", "Pending")
 
 
 # --------------------------------------------------------------------------- data
+
+
+def day_label(d: date) -> str:
+    return f"{d:%a} {d.day} {d:%b}"
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ class Shift:
         return self.day.weekday() >= 5
 
     def label(self) -> str:
-        return f"{self.shift_id} ({self.start:%a %d %b} {self.start:%H:%M}-{self.end:%H:%M} {self.shift_type})"
+        return f"{day_label(self.day)} {self.start:%H:%M}-{self.end:%H:%M} ({self.shift_id})"
 
 
 @dataclass(frozen=True)
@@ -93,9 +94,6 @@ class Partner:
     register_trained: bool
     key_holder: bool
     supervisor_trained: bool
-
-    def permissions(self) -> dict[str, bool]:
-        return {p: getattr(self, p) for p in PERMISSIONS}
 
 
 @dataclass(frozen=True)
@@ -114,21 +112,15 @@ class Request:
 class Result:
     request: Request
     decision: str = "Approved"
-    failures: list[tuple[object, str]] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
+    failures: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def rules_failed(self) -> str:
-        nums = []
-        for rule, _ in self.failures:
-            tag = {"info": "info", "valid": "valid", "cap": "40h"}.get(rule, str(rule))
-            if tag not in nums:
-                nums.append(tag)
-        return ", ".join(nums) or "-"
+        return ", ".join(dict.fromkeys(rule for rule, _ in self.failures)) or "-"
 
     @property
     def reason(self) -> str:
-        return "; ".join(msg for _, msg in self.failures) or "; ".join(self.notes)
+        return " ".join(msg for _, msg in self.failures)
 
 
 def _bool(value: str) -> bool:
@@ -173,7 +165,7 @@ def load_requests(path: Path = REQUESTS_CSV) -> list[Request]:
     with open(path, newline="", encoding="utf-8-sig") as f:
         return [
             Request(
-                request_id=row["request_id"],
+                request_id=row.get("request_id") or row["case_id"],
                 requesting_partner_id=row["requesting_partner_id"].strip(),
                 covering_partner_id=row["covering_partner_id"].strip(),
                 swap_type=row["swap_type"].strip(),
@@ -186,11 +178,6 @@ def load_requests(path: Path = REQUESTS_CSV) -> list[Request]:
 
 
 # --------------------------------------------------------------------------- checker
-
-
-def _hours(delta: timedelta) -> str:
-    h = delta.total_seconds() / 3600
-    return f"{h:g} h"
 
 
 class SwapChecker:
@@ -221,23 +208,24 @@ class SwapChecker:
 
     def check(self, req: Request) -> Result:
         result = Result(req)
-        fail = result.failures.append
+
+        def fail(rule: str, msg: str) -> None:
+            if (rule, msg) not in result.failures:
+                result.failures.append((rule, msg))
 
         # Pending: the request can't be decided until someone fixes its information.
         # Checked first and reported alone.
-        unclear = self._missing_info(req)
-        if unclear:
-            for msg in unclear:
-                fail(("info", msg))
+        for msg in self._missing_info(req):
+            fail("Info", msg)
+        if result.failures:
             result.decision = "Pending"
             return result
 
-        # Valid request: checked next and also reported alone.
-        problems = self._validate(req)
-        if problems:
-            for msg in problems:
-                fail(("valid", msg))
-            result.decision = "Denied"
+        # The other rules need real partners and shifts, so this is reported alone too.
+        for msg in self._validate(req):
+            fail("Valid", msg)
+        if result.failures:
+            result.decision = "Blocked"
             return result
 
         requester = self.partners[req.requesting_partner_id]
@@ -253,107 +241,91 @@ class SwapChecker:
             takes.append((requester, ret))
             after[ret.shift_id] = requester.partner_id
 
-        # Rule 1: same permissions.
-        rp, cp = requester.permissions(), cover.permissions()
-        diffs = [p for p in PERMISSIONS if rp[p] != cp[p]]
-        if diffs:
-            parts = []
-            for p in diffs:
-                has, lacks = (requester, cover) if rp[p] else (cover, requester)
-                parts.append(f"{has.partner_id} is {PERMISSION_TEXT[p]}, {lacks.partner_id} is not")
-            fail((1, "; ".join(parts)))
-
-        for taker, s in takes:
-            # Rule 2: trained for the shift.
-            missing = []
-            if s.station == "bar" and not taker.bar_trained:
-                missing.append("bar trained")
-            if s.station == "register" and not taker.register_trained:
-                missing.append("register trained")
-            if s.role == "shift_supervisor":
-                if not taker.key_holder:
-                    missing.append("a key holder")
-                if not taker.supervisor_trained:
-                    missing.append("supervisor trained")
-            if missing:
-                need = f"{s.station} {'supervisor' if s.role == 'shift_supervisor' else 'barista'} shift"
-                fail((2, f"{taker.partner_id} takes {s.shift_id}, a {need}, but is not {' or '.join(missing)}"))
-
-            # Rule 3: a minor may not take an adult's shift on a weekday.
-            owner = self.partners[self.posted[s.shift_id]]
-            if taker.is_minor:
-                if s.is_weekend:
-                    result.notes.append(f"Minor {taker.partner_id} taking a weekend shift ({s.shift_id}) is allowed")
-                elif not owner.is_minor:
-                    fail((3, f"{taker.partner_id} is a minor taking adult {owner.partner_id}'s weekday shift {s.label()}"))
-
-            # Rules 4 and 6: rest gap and double booking, against the taker's other shifts.
-            for other in self._shifts_of(taker.partner_id, after):
+        for p, s in takes:
+            # R1 and one shift a day, against the partner's other shifts.
+            for other in self._shifts_of(p.partner_id, after):
                 if other.shift_id == s.shift_id:
                     continue
                 first, second = (other, s) if other.start < s.start else (s, other)
                 gap = second.start - first.end
-                if gap < MIN_REST:
-                    if gap < timedelta(0):
-                        msg = f"{taker.partner_id} would work {s.shift_id} and {other.shift_id} at the same time"
-                    else:
-                        msg = (f"{taker.partner_id} would have only {_hours(gap)} of rest between "
-                               f"{first.shift_id} and {second.shift_id}")
-                    fail((4, msg))
                 if gap < timedelta(0):
-                    fail((6, f"{taker.partner_id} is double booked: {s.label()} overlaps {other.label()}"))
-                elif first.day == second.day:
-                    fail((6, f"{taker.partner_id} is double booked: {s.label()} and {other.label()} on the same day"))
-                elif first.shift_type == "closing" and second.shift_type == "opening" and gap < MIN_REST:
-                    fail((6, f"{taker.partner_id} is double booked: closes {first.label()} then opens {second.label()}"))
+                    fail("R1", f"{p.name} would work two shifts at once: {first.label()} and {second.label()}.")
+                elif gap < MIN_REST:
+                    fail("R1", f"{p.name} would have only {gap.total_seconds() / 3600:g} hours of rest between "
+                               f"{first.label()} and {second.label()}. The minimum is 10.")
+                if first.day == second.day:
+                    fail("One a day", f"{p.name} would work two shifts on {day_label(s.day)}.")
 
-        # Rule 5: opening and closing crews keep a key holder.
-        for _, s in takes:
+            # R2 and R3: supervisor shifts.
+            if s.role == "shift_supervisor":
+                if not p.supervisor_trained:
+                    fail("R2", f"{p.name} isn't supervisor trained, and {s.shift_id} is a shift supervisor shift.")
+                if not p.key_holder:
+                    fail("R3", f"{p.name} isn't a key holder, and {s.shift_id} is a shift supervisor shift.")
+
+            # R3: opening and closing crews keep a key holder.
             if s.shift_type in ("opening", "closing"):
                 if self._crew_has_key_holder(s, self.posted) and not self._crew_has_key_holder(s, after):
-                    fail((5, f"The {s.start:%a %d %b} {s.shift_type} crew would have no key holder after {s.shift_id} moves"))
+                    fail("R3", f"The {day_label(s.day)} {s.shift_type} crew would have no key holder.")
 
-        # 40-hour weekly cap, for both partners.
-        for partner in (requester, cover):
-            for week in sorted({s.week for _, s in takes}):
-                total = self._week_hours(partner.partner_id, week, after)
+            # R4: trained for the station.
+            if not (p.bar_trained if s.station == "bar" else p.register_trained):
+                fail("R4", f"{p.name} isn't {s.station} trained, and {s.shift_id} is a {s.station} shift.")
+
+            # R5 and weekdays: minors.
+            if p.is_minor:
+                if f"{s.start:%H:%M}" < MINOR_EARLIEST:
+                    fail("R5", f"{p.name} can't start at {s.start:%H:%M}. Minors start at {MINOR_EARLIEST} or later.")
+                if not s.is_weekend and not self.partners[self.posted[s.shift_id]].is_minor:
+                    fail("Weekday", f"{p.name} can't take an adult's weekday shift. Minors can on weekends.")
+
+        # R6: weekly hours, for both partners.
+        for p in (requester, cover):
+            for week in dict.fromkeys(s.week for _, s in takes):
+                total = self._week_hours(p.partner_id, week, after)
                 if total > WEEKLY_CAP:
-                    fail(("cap", f"{partner.partner_id} would reach {total:g} h in the week of {week:%d %b}"))
+                    fail("R6", f"{p.name} would reach {total:g} hours in the week of {day_label(week)}. "
+                               "Over 40 needs the store manager.")
 
-        if result.failures:
-            result.decision = "Denied"
+        # R6 alone goes to the manager. Any other broken rule blocks the swap.
+        if any(rule != "R6" for rule, _ in result.failures):
+            result.decision = "Blocked"
+        elif result.failures:
+            result.decision = "Pending"
         return result
 
     def _missing_info(self, req: Request) -> list[str]:
         unclear = []
-        if not req.covering_partner_id and not req.covering_partner_name:
-            unclear.append("No covering partner")
-        elif not req.covering_partner_id:
-            unclear.append("Covering partner ID is missing")
-        elif req.covering_partner_name == "":
-            unclear.append("Covering partner name is missing")
+        if not req.covering_partner_id or req.covering_partner_name == "":
+            unclear.append("No covering partner is named yet.")
         if req.swap_type == "trade":
             if not req.return_shift_id:
-                unclear.append("Trade has no return shift")
+                unclear.append("This trade has no return shift.")
             elif req.return_shift_id not in self.shifts:
-                unclear.append(f"Return shift {req.return_shift_id} matches nothing on the schedule, may be a typo")
+                unclear.append(f"Return shift {req.return_shift_id} isn't on the schedule. It may be a typo.")
         return unclear
 
     def _validate(self, req: Request) -> list[str]:
         problems = []
+
+        def name(pid: str) -> str:
+            return self.partners[pid].name if pid in self.partners else pid
+
         if req.covering_partner_id not in self.partners:
-            problems.append(f"{req.covering_partner_id} is not on the schedule")
+            problems.append(f"{req.covering_partner_name or req.covering_partner_id} ({req.covering_partner_id}) "
+                            "isn't on the schedule.")
         if req.requesting_partner_id not in self.partners:
-            problems.append(f"{req.requesting_partner_id} is not on the schedule")
+            problems.append(f"{req.requesting_partner_id} isn't on the schedule.")
+        if req.covering_partner_id == req.requesting_partner_id:
+            problems.append("A partner can't cover their own shift.")
+        if req.swap_type not in ("giveaway", "trade"):
+            problems.append(f'Unknown swap type "{req.swap_type}".')
         if req.shift_id not in self.shifts:
-            problems.append(f"Shift {req.shift_id} does not exist")
+            problems.append(f"Shift {req.shift_id} doesn't exist.")
         elif self.posted[req.shift_id] != req.requesting_partner_id:
-            problems.append(f"{req.requesting_partner_id} is not scheduled on {req.shift_id}")
-        if req.swap_type == "trade":
-            if self.posted[req.return_shift_id] != req.covering_partner_id:
-                problems.append(f"{req.covering_partner_id} is not scheduled on {req.return_shift_id}")
-        elif req.swap_type != "giveaway":
-            problems.append(f"Unknown swap type '{req.swap_type}'")
+            problems.append(f"{name(req.requesting_partner_id)} isn't on {req.shift_id}.")
+        if req.swap_type == "trade" and self.posted[req.return_shift_id] != req.covering_partner_id:
+            problems.append(f"{name(req.covering_partner_id)} isn't on {req.return_shift_id}.")
         return problems
 
 
@@ -377,7 +349,7 @@ def write_results(results: list[Result], out_dir: Path = RESULTS_DIR) -> None:
         "",
         "Generated by `swap_checker.py` from the posted schedule and the group chat swap requests.",
         "",
-        f"**{counts['Approved']} Approved, {counts['Denied']} Denied, {counts['Pending']} Pending** "
+        f"**{counts['Approved']} Approved, {counts['Blocked']} Blocked, {counts['Pending']} Pending** "
         f"out of {len(results)} requests.",
         "",
         "| Request | Shift | Decision | Rules failed | Reason |",
@@ -395,13 +367,7 @@ def print_result(r: Result) -> None:
     shift = q.shift_id + (f" <-> {q.return_shift_id}" if q.return_shift_id else "")
     print(f"{q.request_id}  {q.swap_type:8}  {shift:22}  {r.decision}")
     for rule, msg in r.failures:
-        if rule == "info":
-            print(f"    ? {msg}")
-            continue
-        print(f"    x Rule {rule if isinstance(rule, int) else RULES[rule]}"
-              f"{' (' + RULES[rule] + ')' if isinstance(rule, int) else ''}: {msg}")
-    for note in r.notes:
-        print(f"    + {note}")
+        print(f"    {'?' if rule == 'Info' else 'x'} {rule} ({RULES[rule]}): {msg}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -434,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
         print_result(r)
 
     counts = {d: sum(r.decision == d for r in results) for d in DECISIONS}
-    print(f"\n{counts['Approved']} Approved, {counts['Denied']} Denied, {counts['Pending']} Pending")
+    print(f"\n{counts['Approved']} Approved, {counts['Blocked']} Blocked, {counts['Pending']} Pending")
     if not wanted and not args.no_write:
         write_results(results)
         print(f"Results written to {RESULTS_DIR.relative_to(HERE)}/swap_results.csv and swap_results.md")

@@ -1,8 +1,9 @@
-"""Tests for swap_checker.py, built from the examples given for each rule.
+"""Tests for swap_checker.py: the late file's expected results, and one example per rule.
 
 Run with:  python3 -m unittest discover tests
 """
 
+import csv
 import dataclasses
 import sys
 import unittest
@@ -30,102 +31,65 @@ def rules(result):
     return {rule for rule, _ in result.failures}
 
 
+class LateRequests(unittest.TestCase):
+    def test_every_case_matches_its_expected_result(self):
+        with open(sc.LATE_CSV, newline="", encoding="utf-8-sig") as f:
+            expected = list(csv.DictReader(f))
+        for req, row in zip(sc.load_requests(sc.LATE_CSV), expected, strict=True):
+            with self.subTest(req.request_id):
+                r = CHECKER.check(req)
+                self.assertEqual(r.decision.lower(), row["expected_status"])
+                got = {x for x in rules(r) if x[0] == "R" and x[1:].isdigit()}
+                self.assertEqual(got, set(row["expected_rule_ids"].split()))
+
+
 class RuleExamples(unittest.TestCase):
-    def test_rule1_permissions_pass_shf_0179(self):
-        # P-104 has the same four permissions as P-122, who works SHF-0179.
-        r = check_shift("SHF-0179", "P-104")
-        self.assertEqual(r.decision, "Approved")
+    def assertDecision(self, result, decision, *failed):
+        self.assertEqual((result.decision, rules(result)), (decision, set(failed)))
 
-    def test_rule1_permissions_break_sr_004_shf_0183(self):
-        r = check("SR-004")
-        self.assertEqual(r.request.shift_id, "SHF-0183")
-        self.assertEqual(r.decision, "Denied")
-        self.assertEqual(rules(r), {1})
+    def test_r1_under_10_hours_always_blocks(self):
+        self.assertDecision(check("SR-017"), "Blocked", "R1")
+        for rid in ("SR-009", "SR-026", "SR-029", "SR-034"):
+            self.assertEqual(check(rid).decision, "Blocked", rid)
+            self.assertIn("R1", rules(check(rid)), rid)
 
-    def test_rule2_not_bar_trained_sr_019_shf_0276(self):
-        r = check("SR-019")
-        self.assertEqual(r.request.return_shift_id, "SHF-0276")
-        self.assertEqual(r.decision, "Denied")
-        self.assertIn(2, rules(r))
-        self.assertFalse(PARTNERS["P-134"].bar_trained)
+    def test_r2_r3_supervisor_shift(self):
+        self.assertDecision(check("SR-003"), "Blocked", "R2", "R3")
 
-    def test_rule2_bar_trained_shf_0101(self):
-        r = check_shift("SHF-0101", "P-102")
-        self.assertEqual(r.decision, "Approved")
-        self.assertTrue(PARTNERS[SHIFTS["SHF-0101"].partner_id].bar_trained)
+    def test_r3_opening_without_key_holder(self):
+        self.assertIn("The Sat 12 Dec opening crew would have no key holder.", check("SR-024").reason)
 
-    def test_rule3_minor_weekday_sr_030_shf_0213(self):
-        r = check("SR-030")
-        self.assertEqual(r.request.shift_id, "SHF-0213")
-        self.assertEqual(r.decision, "Denied")
-        self.assertIn(3, rules(r))
+    def test_r3_crew_keeps_another_key_holder_sr_025(self):
+        self.assertDecision(check("SR-025"), "Approved")
 
-    def test_rule3_minor_weekend_allowed(self):
+    def test_r4_bar_trained(self):
+        self.assertIn("R4", rules(check("SR-019")))
+        self.assertDecision(check_shift("SHF-0101", "P-102"), "Approved")
+
+    def test_r5_minor_before_six(self):
         for rid in ("SR-014", "SR-035"):
-            self.assertEqual(check(rid).decision, "Approved", rid)
+            self.assertDecision(check(rid), "Blocked", "R5")
 
-    def test_rule4_and_rule6_sr_017_shf_0189(self):
-        r = check("SR-017")
-        self.assertEqual(r.request.shift_id, "SHF-0189")
-        self.assertEqual(r.decision, "Denied")
-        self.assertEqual(rules(r), {4, 6})
+    def test_minor_weekday_sr_030(self):
+        self.assertDecision(check("SR-030"), "Blocked", "Weekday")
 
-    def test_rule6_overlap_sr_034(self):
-        self.assertIn(6, rules(check("SR-034")))
+    def test_r6_over_40_hours_is_pending(self):
+        self.assertDecision(check("SR-022"), "Pending", "R6")
 
-    def test_rule5_sr_025_shf_0240_crew_keeps_key_holder(self):
-        # P-109 is not a key holder, but P-104 and P-127 still work that opening.
-        r = check("SR-025")
-        self.assertEqual(r.request.shift_id, "SHF-0240")
-        self.assertNotIn(5, rules(r))
-        self.assertFalse(PARTNERS["P-109"].key_holder)
-
-    def test_rule5_sr_024_leaves_opening_without_key_holder(self):
-        self.assertIn(5, rules(check("SR-024")))
-
-
-class KeptRules(unittest.TestCase):
-    def test_weekly_cap_sr_022(self):
-        r = check("SR-022")
-        self.assertEqual(rules(r), {"cap"})
-
-    def test_invalid_requests_reported_alone(self):
+    def test_unknown_partner_reported_alone(self):
         for rid in ("SR-012", "SR-036"):
-            self.assertEqual(rules(check(rid)), {"valid"}, rid)
-            self.assertEqual(check(rid).decision, "Denied", rid)
+            self.assertDecision(check(rid), "Blocked", "Valid")
 
-
-class Pending(unittest.TestCase):
-    def test_no_covering_partner(self):
-        for rid in ("SR-007", "SR-028", "SR-037"):
-            self.assertEqual(rules(check(rid)), {"info"}, rid)
-            self.assertEqual(check(rid).decision, "Pending", rid)
-
-    def test_return_shift_matches_nothing_sr_016(self):
-        r = check("SR-016")
-        self.assertEqual(rules(r), {"info"})
-        self.assertEqual(r.decision, "Pending")
-
-    def test_covering_id_or_name_alone_is_not_enough(self):
-        # SR-001 is Approved when complete.
+    def test_missing_information_is_pending(self):
+        for rid in ("SR-007", "SR-016", "SR-028", "SR-037"):
+            self.assertDecision(check(rid), "Pending", "Info")
         for blank in ("covering_partner_id", "covering_partner_name"):
             req = dataclasses.replace(REQUESTS["SR-001"], **{blank: ""})
-            self.assertEqual(CHECKER.check(req).decision, "Pending", blank)
+            self.assertDecision(CHECKER.check(req), "Pending", "Info")
 
-
-class Totals(unittest.TestCase):
-    def test_counts(self):
-        decisions = [CHECKER.check(r).decision for r in REQUESTS.values()]
-        self.assertEqual(
-            (decisions.count("Approved"), decisions.count("Denied"), decisions.count("Pending")),
-            (12, 21, 4),
-        )
-
-    def test_approved_swaps_never_break_rest_or_cap(self):
-        for r in REQUESTS.values():
-            result = CHECKER.check(r)
-            if result.decision == "Approved":
-                self.assertEqual(result.failures, [], r.request_id)
+    def test_totals(self):
+        decisions = [check(rid).decision for rid in REQUESTS]
+        self.assertEqual([decisions.count(d) for d in sc.DECISIONS], [17, 15, 5])
 
 
 if __name__ == "__main__":

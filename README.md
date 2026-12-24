@@ -1,138 +1,136 @@
-# Store Shift Swap Checker
+# Store Shift Swap Board
 
-`swap_checker.py` checks every shift swap request from the store group chat against the posted schedule, and decides whether it is **Approved**, **Denied** or **Pending**, with the reason.
+**Live board: https://st-swap.vercel.app** (or open `Shift Swap Board.webloc` in this folder)
 
-**Result for the week of 7-13 Dec 2026: 12 Approved, 21 Denied, 4 Pending** out of 37 requests. The full list is [below](#results) and in [results/swap_results.md](results/swap_results.md), with a CSV copy in [results/swap_results.csv](results/swap_results.csv).
+Every shift swap request is checked against the posted schedule and is **Approved**, **Blocked** or **Pending**, with the rule ID and the reason.
 
-## Main prompt
+**Week of 7-13 Dec 2026: 17 Approved, 15 Blocked, 5 Pending** out of 37 requests. The [full list](#all-37-decisions) is below.
 
-> Claude, build a swap checker based on my rules in the swift swap rule check file which addresses following 1) So One that passes it is SHF-0179 and one that breaks it is SHF-0183. For one that breaks it, its SR-004 2) One that is not bar trained is SHF-0276 with SR-019 and one which is bar trained is SHF-0101 3) SHF-0213, SR-030, minor covering adults shift on weekdays is block 4) Can't request shift within 10 hour gap, 5 and 6 is For one with opening or closing shift with no key holder, it would be, SHF-0240 and Sr-025. The one with double booking is SR-017 and SHF-0189. It should hand me the swap checker with request result, read me, based off swap checker.
+## What a blocked result looks like
 
-The "swift swap rule check file" is the rules spec, [specs/001-shift-swap-rules/spec.md](specs/001-shift-swap-rules/spec.md).
+A manager enters a new swap, and R1 blocks it because the partner would have only 7 hours of rest:
 
-## How to run it
+![New swap form showing a Blocked result under R1](docs/blocked-new-swap.png)
 
-It needs only Python 3, with no packages to install.
+A blocked request in the decisions list:
 
-```sh
-python3 swap_checker.py                           # check all 37 requests and write results/
-python3 swap_checker.py SR-004 SR-019             # check only the requests you name
-python3 swap_checker.py --shift SHF-0179 --cover P-104
-                                                  # check giving one shift to a partner
-python3 -m unittest discover tests                # run the tests for every example below
-```
+![Decisions list showing SR-017 Blocked under R1](docs/blocked-decision.png)
 
-The checker reads the two CSV files in this folder:
+## The board
 
-- **[Store Posted Schedule, 30 Nov - 13 Dec 2026.csv](<Store Posted Schedule, 30 Nov - 13 Dec 2026.csv>)**: 300 shifts for 39 partners, with times, permissions and minor status.
-- **[Store Group Chat Swap Requests, Week of 7-13 Dec 2026.csv](<Store Group Chat Swap Requests, Week of 7-13 Dec 2026.csv>)**: 37 swap requests, showing who is asking, who would cover and which shifts are involved.
+Anyone with the link can view the board. Changing anything needs the manager passcode, which is `BOARD_PASSCODE` in `.env.local` (not in git).
 
-The same data is also loaded into Supabase (see `supabase/`).
+- **Decisions** lists all 37 original requests from Supabase. Use **Show** for late requests and new swaps, and the count buttons to filter by status.
+- **Approval board** is where a manager puts an approved swap on the schedule, approves one over 40 hours, fills in a missing cover or return shift, or blocks a swap.
+- **New swap** checks a swap against the rules as the manager fills it in, then saves it with its result.
+
+Putting a swap on the schedule rechecks every other open request, and open boards update by themselves.
 
 ## The rules
 
-A **giveaway** moves one shift to the covering partner. A **trade** also moves the covering partner's return shift to the requesting partner. Each rule is checked for every partner who takes a shift, against the schedule as it would be after the swap.
+R1-R6 come from the late requests file. The rest are kept from the first version of the checker.
 
-| # | Rule | Fails when | Example that passes | Example that fails |
-|---|------|------------|---------------------|--------------------|
-| 1 | Same permissions | The two partners differ on bar trained, register trained, key holder or supervisor trained | SHF-0179 given to P-104, who has the same permissions as P-122 | **SR-004**, SHF-0183: P-113 is a key holder, P-115 is not |
-| 2 | Trained for the shift | The partner taking a bar shift isn't bar trained, a register shift isn't register trained, or a supervisor shift isn't a key holder and supervisor trained | SHF-0101 given to P-102; P-122, who works it, is bar trained | **SR-019**, SHF-0276 trade: P-134 isn't bar trained but would take bar shift SHF-0290 |
-| 3 | Minors on weekdays | A minor takes an adult's shift Monday to Friday. Weekends are allowed | SR-014 and SR-035: minors taking Saturday shifts | **SR-030**, SHF-0213 trade: minor P-138 would take adult P-113's Thursday closing |
-| 4 | 10-hour rest gap | A partner would have less than 10 hours between the shift they take and another shift | SR-001 | **SR-017**, SHF-0189: P-114 would have 7 h between SHF-0189 and SHF-0197 |
-| 5 | Key holder on opening and closing | The swap leaves an opening or closing crew with no key holder | **SR-025**, SHF-0240: P-109 isn't a key holder, but P-104 and P-127 still work that opening | SR-024: the Sat 12 Dec opening would have no key holder |
-| 6 | No double booking | A partner would work overlapping shifts, two shifts in one day, or close and then open with less than 10 hours between | SR-001 | **SR-017**, SHF-0189: P-114 would close 8 Dec at 21:30 and open 9 Dec at 04:30 |
+| Rule ID | Rule | If broken |
+|---------|------|-----------|
+| R1 | At least 10 hours of rest between shifts | Blocked, always |
+| R2 | A supervisor shift needs a supervisor-trained partner | Blocked |
+| R3 | A supervisor shift needs a key holder, and an opening or closing crew can't lose its last one | Blocked |
+| R4 | Trained for the station (bar or register) | Blocked |
+| R5 | Minors can't start before 06:00 | Blocked |
+| R6 | At most 40 hours, Monday to Sunday | Pending, for the store manager |
+| Weekday | A minor can't take an adult's weekday shift | Blocked |
+| One a day | One shift per partner per day | Blocked |
+| Valid | The partners and shifts are on the schedule | Blocked |
+| Info | A covering partner is named, and a trade has a real return shift | Pending |
+| Manager | A manager blocked the swap on the board | Blocked |
 
-Two rules from the original spec are also kept:
+A swap that breaks R6 and another rule is Blocked. Chat messages and supervisor thumbs-ups don't change the result.
 
-- **40-hour cap**: Denied if either partner would work more than 40 hours from Monday to Sunday (SR-022: P-136 would reach 46 h).
-- **Valid request**: Denied if a partner isn't on the schedule, a shift doesn't exist, or a shift isn't the named partner's (SR-012, 036). This is reported alone, because the other rules need a real partner and shift.
+The original [rules spec](specs/001-shift-swap-rules/spec.md) numbers its rules differently and required both partners to have identical permissions. This README is the current version.
 
-### How a decision is made
+## All 37 decisions
 
-1. **Pending**: the request can't be decided until someone fixes its information. This is checked first. It applies when:
-   - the covering partner's ID or name is missing (SR-007, 028, 037), or
-   - it is a trade whose return shift is missing or matches nothing on the schedule, which may be a typo (SR-016).
-2. **Denied**: the request is complete but fails any rule.
-3. **Approved**: the request is complete and passes every rule, with or without a supervisor thumbs-up.
-
-Every failed rule is listed with the partner or shift that caused it. Chat messages and supervisor thumbs-ups don't change the result.
-
-## Results
-
-| Decision | Requests |
-|----------|----------|
-| Approved (12) | SR-001, 002, 008, 011, 013, 014, 015, 020, 023, 025, 032, 035 |
-| Denied (21) | SR-003, 004, 005, 006, 009, 010, 012, 017, 018, 019, 021, 022, 024, 026, 027, 029, 030, 031, 033, 034, 036 |
-| Pending (4) | SR-007, 016, 028, 037 |
-
-### All 37 requests
-
-In "Rules failed", `info` means missing or mistyped information, `valid` means the valid request rule and `40h` means the 40-hour cap.
+Written by `swap_checker.py`. The board starts from the same results, and they change there as managers put swaps on the schedule.
 
 | Request | Shift | Decision | Rules failed | Reason |
 |---------|-------|----------|--------------|--------|
 | SR-001 | SHF-0153 | Approved | - |  |
 | SR-002 | SHF-0271 ↔ SHF-0292 | Approved | - |  |
-| SR-003 | SHF-0194 | Denied | 1, 2 | P-102 is a key holder, P-107 is not; P-102 is supervisor trained, P-107 is not; P-107 takes SHF-0194, a register supervisor shift, but is not a key holder or supervisor trained |
-| SR-004 | SHF-0183 | Denied | 1 | P-113 is a key holder, P-115 is not |
-| SR-005 | SHF-0232 | Denied | 1, 2 | P-116 is bar trained, P-130 is not; P-130 takes SHF-0232, a bar barista shift, but is not bar trained |
-| SR-006 | SHF-0244 ↔ SHF-0266 | Denied | 1 | P-119 is a key holder, P-117 is not |
-| SR-007 | SHF-0283 | Pending | info | No covering partner |
+| SR-003 | SHF-0194 | Blocked | R2, R3 | Keisha Monroe isn't supervisor trained, and SHF-0194 is a shift supervisor shift. Keisha Monroe isn't a key holder, and SHF-0194 is a shift supervisor shift. |
+| SR-004 | SHF-0183 | Approved | - |  |
+| SR-005 | SHF-0232 | Blocked | R4 | Ethan Morales isn't bar trained, and SHF-0232 is a bar shift. |
+| SR-006 | SHF-0244 ↔ SHF-0266 | Approved | - |  |
+| SR-007 | SHF-0283 | Pending | Info | No covering partner is named yet. |
 | SR-008 | SHF-0156 | Approved | - |  |
-| SR-009 | SHF-0196 | Denied | 4, 6 | P-124 would have only 7 h of rest between SHF-0193 and SHF-0196; P-124 is double booked: closes SHF-0193 (Tue 08 Dec 15:30-21:30 closing) then opens SHF-0196 (Wed 09 Dec 04:30-10:30 opening); P-124 would have only 5 h of rest between SHF-0196 and SHF-0215; P-124 is double booked: SHF-0196 (Wed 09 Dec 04:30-10:30 opening) and SHF-0215 (Wed 09 Dec 15:30-21:30 closing) on the same day |
-| SR-010 | SHF-0218 ↔ SHF-0239 | Denied | 1 | P-127 is a key holder, P-125 is not |
+| SR-009 | SHF-0196 | Blocked | R1, One a day | Andre Baptiste would have only 7 hours of rest between Tue 8 Dec 15:30-21:30 (SHF-0193) and Wed 9 Dec 04:30-10:30 (SHF-0196). The minimum is 10. Andre Baptiste would have only 5 hours of rest between Wed 9 Dec 04:30-10:30 (SHF-0196) and Wed 9 Dec 15:30-21:30 (SHF-0215). The minimum is 10. Andre Baptiste would work two shifts on Wed 9 Dec. |
+| SR-010 | SHF-0218 ↔ SHF-0239 | Approved | - |  |
 | SR-011 | SHF-0237 | Approved | - |  |
-| SR-012 | SHF-0269 | Denied | valid | P-131 is not on the schedule |
+| SR-012 | SHF-0269 | Blocked | Valid | Owen Castellanos (P-131) isn't on the schedule. |
 | SR-013 | SHF-0155 ↔ SHF-0176 | Approved | - |  |
-| SR-014 | SHF-0261 | Approved | - | Minor P-138 taking a weekend shift (SHF-0261) is allowed |
+| SR-014 | SHF-0261 | Blocked | R5 | Zoe Castillo can't start at 04:30. Minors start at 06:00 or later. |
 | SR-015 | SHF-0207 ↔ SHF-0272 | Approved | - |  |
-| SR-016 | SHF-0225 ↔ SHF-0317 | Pending | info | Return shift SHF-0317 matches nothing on the schedule, may be a typo |
-| SR-017 | SHF-0189 | Denied | 4, 6 | P-114 would have only 7 h of rest between SHF-0189 and SHF-0197; P-114 is double booked: closes SHF-0189 (Tue 08 Dec 15:30-21:30 closing) then opens SHF-0197 (Wed 09 Dec 04:30-10:30 opening) |
-| SR-018 | SHF-0228 | Denied | 1, 2 | P-105 is a key holder, P-120 is not; P-105 is supervisor trained, P-120 is not; P-120 takes SHF-0228, a bar supervisor shift, but is not a key holder or supervisor trained |
-| SR-019 | SHF-0290 ↔ SHF-0276 | Denied | 1, 2 | P-122 is bar trained, P-134 is not; P-122 is a key holder, P-134 is not; P-122 is supervisor trained, P-134 is not; P-134 takes SHF-0290, a bar barista shift, but is not bar trained |
+| SR-016 | SHF-0225 ↔ SHF-0317 | Pending | Info | Return shift SHF-0317 isn't on the schedule. It may be a typo. |
+| SR-017 | SHF-0189 | Blocked | R1 | Mateo Herrera would have only 7 hours of rest between Tue 8 Dec 15:30-21:30 (SHF-0189) and Wed 9 Dec 04:30-10:30 (SHF-0197). The minimum is 10. |
+| SR-018 | SHF-0228 | Blocked | R2, R3 | Darnell Hayes isn't supervisor trained, and SHF-0228 is a shift supervisor shift. Darnell Hayes isn't a key holder, and SHF-0228 is a shift supervisor shift. |
+| SR-019 | SHF-0290 ↔ SHF-0276 | Blocked | R4 | Simone Laurent isn't bar trained, and SHF-0290 is a bar shift. |
 | SR-020 | SHF-0289 ↔ SHF-0268 | Approved | - |  |
-| SR-021 | SHF-0164 | Denied | 1 | P-102 is a key holder, P-106 is not |
-| SR-022 | SHF-0234 | Denied | 40h | P-136 would reach 46 h in the week of 07 Dec |
+| SR-021 | SHF-0164 | Approved | - |  |
+| SR-022 | SHF-0234 | Pending | R6 | Lily Harrington would reach 46 hours in the week of Mon 7 Dec. Over 40 needs the store manager. |
 | SR-023 | SHF-0177 ↔ SHF-0198 | Approved | - |  |
-| SR-024 | SHF-0259 | Denied | 1, 2, 5 | P-101 is a key holder, P-106 is not; P-106 takes SHF-0259, a register supervisor shift, but is not a key holder; The Sat 12 Dec opening crew would have no key holder after SHF-0259 moves |
+| SR-024 | SHF-0259 | Blocked | R3 | Bryce Halvorsen isn't a key holder, and SHF-0259 is a shift supervisor shift. The Sat 12 Dec opening crew would have no key holder. |
 | SR-025 | SHF-0240 | Approved | - |  |
-| SR-026 | SHF-0219 | Denied | 4, 6 | P-112 would have only 7 h of rest between SHF-0212 and SHF-0219; P-112 is double booked: closes SHF-0212 (Wed 09 Dec 15:30-21:30 closing) then opens SHF-0219 (Thu 10 Dec 04:30-10:30 opening) |
-| SR-027 | SHF-0281 | Denied | 1 | P-108 is a key holder, P-123 is not |
-| SR-028 | SHF-0186 | Pending | info | No covering partner |
-| SR-029 | SHF-0277 | Denied | 4, 6 | P-112 would have only 7 h of rest between SHF-0277 and SHF-0280; P-112 is double booked: closes SHF-0277 (Sat 12 Dec 15:30-21:30 closing) then opens SHF-0280 (Sun 13 Dec 04:30-10:30 opening) |
-| SR-030 | SHF-0213 ↔ SHF-0235 | Denied | 1, 3 | P-113 is a key holder, P-138 is not; P-138 is a minor taking adult P-113's weekday shift SHF-0235 (Thu 10 Dec 15:30-21:30 closing) |
-| SR-031 | SHF-0247 ↔ SHF-0267 | Denied | 1 | P-108 is a key holder, P-107 is not |
+| SR-026 | SHF-0219 | Blocked | R1 | Caleb Fitzgerald would have only 7 hours of rest between Wed 9 Dec 15:30-21:30 (SHF-0212) and Thu 10 Dec 04:30-10:30 (SHF-0219). The minimum is 10. |
+| SR-027 | SHF-0281 | Approved | - |  |
+| SR-028 | SHF-0186 | Pending | Info | No covering partner is named yet. |
+| SR-029 | SHF-0277 | Blocked | R1 | Caleb Fitzgerald would have only 7 hours of rest between Sat 12 Dec 15:30-21:30 (SHF-0277) and Sun 13 Dec 04:30-10:30 (SHF-0280). The minimum is 10. |
+| SR-030 | SHF-0213 ↔ SHF-0235 | Blocked | Weekday | Zoe Castillo can't take an adult's weekday shift. Minors can on weekends. |
+| SR-031 | SHF-0247 ↔ SHF-0267 | Approved | - |  |
 | SR-032 | SHF-0173 ↔ SHF-0195 | Approved | - |  |
-| SR-033 | SHF-0154 ↔ SHF-0178 | Denied | 1 | P-132 is bar trained, P-130 is not |
-| SR-034 | SHF-0297 ↔ SHF-0263 | Denied | 4, 6 | P-124 would work SHF-0297 and SHF-0294 at the same time; P-124 is double booked: SHF-0297 (Sun 13 Dec 15:30-21:30 closing) overlaps SHF-0294 (Sun 13 Dec 13:30-21:30 closing); P-114 would have only 7 h of rest between SHF-0251 and SHF-0263; P-114 is double booked: closes SHF-0251 (Fri 11 Dec 13:30-21:30 closing) then opens SHF-0263 (Sat 12 Dec 04:30-10:30 opening) |
-| SR-035 | SHF-0291 ↔ SHF-0264 | Approved | - | Minor P-140 taking a weekend shift (SHF-0264) is allowed |
-| SR-036 | SHF-0201 | Denied | valid | P-131 is not on the schedule |
-| SR-037 | SHF-0256 | Pending | info | No covering partner |
+| SR-033 | SHF-0154 ↔ SHF-0178 | Approved | - |  |
+| SR-034 | SHF-0297 ↔ SHF-0263 | Blocked | R1, One a day | Andre Baptiste would work two shifts at once: Sun 13 Dec 13:30-21:30 (SHF-0294) and Sun 13 Dec 15:30-21:30 (SHF-0297). Andre Baptiste would work two shifts on Sun 13 Dec. Mateo Herrera would have only 7 hours of rest between Fri 11 Dec 13:30-21:30 (SHF-0251) and Sat 12 Dec 04:30-10:30 (SHF-0263). The minimum is 10. |
+| SR-035 | SHF-0291 ↔ SHF-0264 | Blocked | R5 | Ava Patel can't start at 04:30. Minors start at 06:00 or later. |
+| SR-036 | SHF-0201 | Blocked | Valid | Owen Castellanos (P-131) isn't on the schedule. |
+| SR-037 | SHF-0256 | Pending | Info | No covering partner is named yet. |
 
 ### What the pending requests need
 
 - **SR-007, SR-028, SR-037**: a covering partner.
-- **SR-016**: the right return shift. SHF-0317 doesn't exist, and P-111 has no Friday closing on the schedule. Their Friday shift is an opening, SHF-0241.
+- **SR-016**: the right return shift. SHF-0317 doesn't exist.
+- **SR-022**: the store manager's approval to go over 40 hours.
 
-### Changes from the spec's expected results
+## Running it
 
-The spec's [Expected Results](specs/001-shift-swap-rules/spec.md#expected-results) used Approved, Denied and Blocked. **Blocked is no longer used**: those requests are now Denied, or Pending if their information is missing or mistyped. The same 12 requests are Approved. This README describes the current rules where the two differ.
+```sh
+python3 swap_checker.py                    # check all 37 requests and write results/
+python3 swap_checker.py SR-004 SR-019      # check only the requests you name
+python3 swap_checker.py --shift SHF-0179 --cover P-104
+python3 -m unittest discover tests         # test the checker
+
+npm install
+npm run dev                                # run the board locally
+npm test                                   # test the board's rules, and that they match swap_checker.py
+npm run import-data                        # upload the CSV files to Supabase and reload the tables
+vercel deploy --prod                       # publish
+```
+
+The rules exist twice: in `swap_checker.py` for the command line and `lib/rules.ts` for the board. Change both together, raise `RULESET` in `lib/rules.ts`, run the checker, then run both test commands.
+
+## Where the data is
+
+| Supabase | What it holds |
+|----------|---------------|
+| Storage bucket `store-data` (private) | The three original CSV files |
+| `posted_schedule` | 300 shifts for 39 partners |
+| `swap_requests` | The 37 original requests, 10 late requests and new swaps |
+| `swap_checks` | The status, rule IDs and reason for every request |
+| `swap_decisions`, `swap_fixes` | What managers decided or filled in |
 
 ## Assumptions
 
-- **Rule 1** requires an exact match of all four permissions, as in the spec.
-- **Rule 2** extends the spec's supervisor shift rule to bar shifts: the partner must have the training the shift's station and role need.
-- **Rule 3**: the schedule has no school field, so every partner marked `is_minor` is treated as in school. A minor may still take another minor's weekday shift.
-- **Rule 5** looks at the whole crew, meaning everyone on the same day with the same shift type (opening or closing). A swap only fails if the crew had a key holder before the swap and wouldn't after it.
-- **Rules 4 and 6** overlap on purpose: a close-then-open with under 10 hours fails both, as SR-017 shows.
-- Each request is checked against the posted schedule on its own. Shifts outside 30 Nov - 13 Dec are unknown, so rest before or after that period can't be checked.
+- Every partner marked `is_minor` is treated as in school. A minor may take another minor's weekday shift.
+- R3 looks at everyone on the same day with the same shift type. It only fails if the crew had a key holder before the swap.
+- Shifts outside 30 Nov - 13 Dec are unknown, so rest before or after that period can't be checked.
 
-## Files
+## Original prompt for the checker
 
-| File | What it is |
-|------|------------|
-| [swap_checker.py](swap_checker.py) | The checker |
-| [tests/test_swap_checker.py](tests/test_swap_checker.py) | Tests for each rule example above, plus the totals |
-| [results/swap_results.md](results/swap_results.md), [.csv](results/swap_results.csv) | The decision and reason for every request |
-| [specs/001-shift-swap-rules/spec.md](specs/001-shift-swap-rules/spec.md) | The original rules spec |
-| `supabase/` | Tables and seed data for the schedule and requests in Supabase |
+> Claude, build a swap checker based on my rules in the swift swap rule check file which addresses following 1) So One that passes it is SHF-0179 and one that breaks it is SHF-0183. For one that breaks it, its SR-004 2) One that is not bar trained is SHF-0276 with SR-019 and one which is bar trained is SHF-0101 3) SHF-0213, SR-030, minor covering adults shift on weekdays is block 4) Can't request shift within 10 hour gap, 5 and 6 is For one with opening or closing shift with no key holder, it would be, SHF-0240 and Sr-025. The one with double booking is SR-017 and SHF-0189. It should hand me the swap checker with request result, read me, based off swap checker.

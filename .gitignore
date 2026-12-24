@@ -11,3 +11,11 @@
 
 # Python
 __pycache__/
+
+# Next.js / Vercel
+node_modules/
+.next/
+.vercel/
+next-env.d.ts
+*.tsbuildinfo
+.vercel
